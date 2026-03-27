@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>File Manager</title>
+
+<style>
+body {
+  margin: 0;
+  font-family: Arial;
+  display: flex;
+  height: 100vh;
+}
+
+/* SIDEBAR */
+#sidebar {
+  width: 240px;
+  background: #1e293b;
+  color: white;
+  padding: 10px;
+}
+
+#sidebar h3 {
+  margin-top: 0;
+}
+
+.folder {
+  padding: 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  margin: 4px 0;
+}
+
+.folder:hover {
+  background: #334155;
+}
+
+.active {
+  background: #3b82f6;
+}
+
+/* MAIN */
+#main {
+  flex: 1;
+  padding: 15px;
+  background: #f1f5f9;
+}
+
+/* TOP BAR */
+.topbar {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+/* BUTTON */
+button {
+  border: none;
+  padding: 6px 10px;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.btn-upload { background: #22c55e; color: white; }
+.btn-delete { background: #ef4444; color: white; }
+.btn-edit { background: #f59e0b; color: white; }
+
+/* FILE GRID */
+#files {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.file-card {
+  background: white;
+  padding: 10px;
+  border-radius: 10px;
+  box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+}
+
+.file-card:hover {
+  transform: scale(1.02);
+}
+
+.file-name {
+  font-size: 14px;
+  margin: 5px 0;
+  word-break: break-all;
+}
+
+/* DROP ZONE */
+.drop {
+  border: 2px dashed #94a3b8;
+  padding: 20px;
+  text-align: center;
+  margin-bottom: 10px;
+  border-radius: 10px;
+}
+</style>
+</head>
+
+<body>
+
+<!-- SIDEBAR -->
+<div id="sidebar">
+  <h3>📁 Thư mục</h3>
+
+  <input id="newFolder" placeholder="Tên thư mục">
+  <button onclick="addFolder()">➕</button>
+
+  <div id="folderList"></div>
+</div>
+
+<!-- MAIN -->
+<div id="main">
+
+  <h2 id="title">Chọn thư mục</h2>
+
+  <div class="topbar">
+    <input type="file" id="fileInput">
+    <button class="btn-upload" onclick="uploadFromButton()">📤 Upload</button>
+  </div>
+
+  <div class="drop" id="drop">
+    Kéo file vào đây
+  </div>
+
+  <div id="files"></div>
+</div>
+
+<script>
+
+let currentFolder = null;
+
+// LOAD
+async function load() {
+    const res = await fetch("/status");
+    const data = await res.json();
+
+    const list = document.getElementById("folderList");
+    list.innerHTML = "";
+
+    Object.keys(data).forEach(f => {
+        const div = document.createElement("div");
+
+        const hasFile = data[f] && data[f].length > 0;
+
+        div.className = "folder" + (f === currentFolder ? " active" : "");
+        div.innerHTML = `📁 ${f} ${hasFile ? "✅" : ""}`;
+
+        div.onclick = () => selectFolder(f, data);
+
+        list.appendChild(div);
+    });
+}
+
+// SELECT
+function selectFolder(f, data) {
+    currentFolder = f;
+    document.getElementById("title").innerText = "📁 " + f;
+
+    const files = document.getElementById("files");
+    files.innerHTML = "";
+
+    (data[f] || []).forEach((file, i) => {
+        const div = document.createElement("div");
+        div.className = "file-card";
+
+        div.innerHTML = `
+          📄
+          <div class="file-name">${file.name}</div>
+
+          <a href="/download/${file.path}">📥 Tải</a><br>
+
+          <button class="btn-edit" onclick="renameFile('${f}',${i})">✏️</button>
+          <button class="btn-delete" onclick="deleteFile('${f}',${i})">❌</button>
+        `;
+
+        files.appendChild(div);
+    });
+}
+
+// UPLOAD
+async function uploadFromButton() {
+    const file = document.getElementById("fileInput").files[0];
+
+    if (!file || !currentFolder) {
+        alert("Chọn file & thư mục");
+        return;
+    }
+
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("folder", currentFolder);
+
+    await fetch("/upload", { method: "POST", body: formData });
+
+    await load();
+}
+
+// DRAG DROP
+const drop = document.getElementById("drop");
+
+drop.ondragover = e => e.preventDefault();
+
+drop.ondrop = e => {
+    e.preventDefault();
+
+    const file = e.dataTransfer.files[0];
+
+    if (!currentFolder) return alert("Chọn thư mục");
+
+    uploadFile(file);
+};
+
+async function uploadFile(file) {
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("folder", currentFolder);
+
+    await fetch("/upload", { method: "POST", body: formData });
+
+    await load();
+}
+
+// DELETE
+async function deleteFile(folder, index) {
+    await fetch("/delete", {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({folder, index})
+    });
+
+    load();
+}
+
+// ADD FOLDER
+async function addFolder() {
+    const name = document.getElementById("newFolder").value;
+
+    if (!name) return;
+
+    await fetch("/add-folder", {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({name})
+    });
+
+    load();
+}
+
+// RENAME FILE
+async function renameFile(folder, index) {
+    const newName = prompt("Tên mới:");
+    if (!newName) return;
+
+    await fetch("/rename-file", {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({folder, index, newName})
+    });
+
+    load();
+}
+
+load();
+
+</script>
+
+</body>
+</html>
